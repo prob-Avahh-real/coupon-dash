@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "unionpay",
+  "name": "云闪付",
+  "package": "com.unionpay",
+  "kind": "manual",
+  "order": 60,
+  "enabledByDefault": false,
+  "windows": ["08:00"],
+  "leadMs": 250,
+  "warmupSeconds": 120,
+  "launch": { "kind": "resume" },
+  "prep": [],
+  "claim": {
+    "matchAny": [],
+    "stopWhen": [],
+    "maxTaps": 1,
+    "intervalMs": 500,
+    "tapAncestorMaxDepth": 0
+  },
+  "notes": "各省消费券/国补券的主发券渠道之一，但有支付密码/人脸校验，自动点击没有意义，因此只做准点拉起 + 提醒。"
+}

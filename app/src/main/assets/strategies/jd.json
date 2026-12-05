@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "jd",
+  "name": "京东",
+  "package": "com.jingdong.app.mall",
+  "kind": "in_app",
+  "order": 10,
+  "enabledByDefault": true,
+  "windows": ["08:00"],
+  "leadMs": 250,
+  "warmupSeconds": 240,
+  "launch": { "kind": "resume" },
+  "prep": [
+    { "matchAny": ["国家补贴", "国补专区"], "waitMs": 1500, "optional": true }
+  ],
+  "claim": {
+    "matchAny": ["立即领取", "去领取", "领取", "立即抢"],
+    "stopWhen": ["已领取", "领取成功", "已领完", "已抢光", "明天再来", "已达上限", "已参与"],
+    "maxTaps": 12,
+    "intervalMs": 180,
+    "tapAncestorMaxDepth": 6
+  },
+  "notes": "国补会场入口会变（‘国补606’等口令），首次使用请手动进一次会场并停在领券页；之后 resume 会回到该页。prep 只是兜底导航。"
+}

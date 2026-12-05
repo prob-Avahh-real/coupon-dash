@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">手快</string>
+    <string name="accessibility_label">手快 · 准点点击</string>
+    <string name="accessibility_description">用于在设定的时间自动点击电商 App 内的领取按钮。只读取屏幕文字并点击匹配的按钮，不上传任何屏幕内容。</string>
+</resources>

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "taobao",
+  "name": "淘宝 / 天猫",
+  "package": "com.taobao.taobao",
+  "kind": "in_app",
+  "order": 20,
+  "enabledByDefault": true,
+  "windows": ["08:00"],
+  "leadMs": 250,
+  "warmupSeconds": 240,
+  "launch": { "kind": "resume" },
+  "prep": [
+    { "matchAny": ["国家补贴", "政府补贴"], "waitMs": 1500, "optional": true }
+  ],
+  "claim": {
+    "matchAny": ["立即领取", "去领取", "领取", "立即抢"],
+    "stopWhen": ["已领取", "领取成功", "已领完", "已抢光", "明天再来", "已达上限", "已参与"],
+    "maxTaps": 12,
+    "intervalMs": 180,
+    "tapAncestorMaxDepth": 6
+  },
+  "notes": "淘宝国补走「补贴好运来」一类口令；大促期间入口页会换皮，按钮文案通常是「立即领取 / 领取」。"
+}

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "pdd",
+  "name": "拼多多",
+  "package": "com.xunmeng.pinduoduo",
+  "kind": "in_app",
+  "order": 30,
+  "enabledByDefault": false,
+  "windows": ["08:00"],
+  "leadMs": 250,
+  "warmupSeconds": 240,
+  "launch": { "kind": "resume" },
+  "prep": [
+    { "matchAny": ["百亿补贴", "政府补贴"], "waitMs": 1500, "optional": true }
+  ],
+  "claim": {
+    "matchAny": ["立即领取", "去领取", "领取", "立即抢"],
+    "stopWhen": ["已领取", "领取成功", "已领完", "已抢光", "明天再来", "已达上限"],
+    "maxTaps": 10,
+    "intervalMs": 200,
+    "tapAncestorMaxDepth": 6
+  },
+  "notes": "拼多多国补券常与百亿补贴会场混排，先手动停在券页再打开开关。"
+}

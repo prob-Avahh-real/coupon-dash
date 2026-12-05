@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "douyin",
+  "name": "抖音商城",
+  "package": "com.ss.android.ugc.aweme",
+  "kind": "in_app",
+  "order": 40,
+  "enabledByDefault": false,
+  "windows": ["08:00"],
+  "leadMs": 250,
+  "warmupSeconds": 240,
+  "launch": { "kind": "resume" },
+  "prep": [],
+  "claim": {
+    "matchAny": ["立即领取", "去领取", "领取", "立即抢"],
+    "stopWhen": ["已领取", "领取成功", "已领完", "已抢光", "明天再来", "已达上限"],
+    "maxTaps": 10,
+    "intervalMs": 200,
+    "tapAncestorMaxDepth": 6
+  },
+  "notes": "抖音商城的国补入口在「商城 → 国家补贴」，短视频首页的文案噪声多，建议先手动进券页。"
+}
