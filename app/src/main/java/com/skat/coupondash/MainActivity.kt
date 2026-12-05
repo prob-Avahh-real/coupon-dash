@@ -170,6 +170,12 @@ class MainActivity : Activity() {
             setTextColor(MUTED)
             setPadding(0, dp(3), 0, 0)
         })
+        left.addView(TextView(this).apply {
+            text = "对所有平台生效；同一时刻多个平台会依次执行（间隔 2 秒）"
+            textSize = 10f
+            setTextColor(MUTED)
+            setPadding(0, dp(2), 0, 0)
+        })
         row.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(link("修改") { editWindows() })
         card.addView(row)

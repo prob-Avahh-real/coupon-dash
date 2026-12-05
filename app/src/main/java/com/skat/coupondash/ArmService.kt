@@ -23,49 +23,68 @@ import com.skat.coupondash.core.StrategyKind
 import com.skat.coupondash.core.TriggerMath
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * One attempt, one strategy, one process-level state machine:
+ * One attempt at a time, one process-level state machine:
  *
  *   T−warmup            wake, wake-lock, calibrate clock, cold-start the target app
  *   T−60s               replay the strategy's prep taps (navigate to the coupon page)
  *   T−lead (≈T−0.25s)   rescan + tap loop until a stop phrase appears or maxTaps is hit
- *   T+~3s               classify, notify, log, re-arm tomorrow
+ *   T+~3s               classify, notify, log, hand over to the next queued platform
  *
- * The service never assumes success: without a confirmation phrase the result is UNCONFIRMED.
+ * Several strategies can share one 08:00 window. Android gives us a single Service instance and a
+ * single screen, so they are queued and run back-to-back (~2s apart) rather than fighting over the
+ * foreground. The service never assumes success: without a confirmation phrase → UNCONFIRMED.
  */
 class ArmService : Service() {
 
+    private data class Task(val strategyId: String, val dryRun: Boolean)
+
     private val handler = Handler(Looper.getMainLooper())
+    private val queue = ArrayDeque<Task>()
+    private var running = false
+    private var token = 0
+    private var finishedToken = -1
+    private var estimate: ClockEstimate? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var screenLock: PowerManager.WakeLock? = null
-    private val done = AtomicBoolean(false)
-    private var estimate: ClockEstimate? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val id = intent?.getStringExtra(EXTRA_ID)
-        val dryRun = intent?.getBooleanExtra(EXTRA_DRY, false) ?: false
-        if (done.get() || id == null) {
+        val id = intent?.getStringExtra(EXTRA_ID) ?: run {
             stopSelf()
             return START_NOT_STICKY
         }
+        val dryRun = intent.getBooleanExtra(EXTRA_DRY, false)
 
-        val repo = StrategyAssets.load(this)
-        val strategy = repo.strategies.firstOrNull { it.id == id }
-        if (strategy == null) {
-            Notifier.result(this, "手快 · 策略缺失", "找不到策略 $id，未执行", urgent = true)
-            stopSelf()
+        if (running) {
+            queue.addLast(Task(id, dryRun))
+            Notifier.update(this, "手快 · 已排队", "当前任务结束后依次执行（${queue.size} 个）")
             return START_NOT_STICKY
         }
 
         try {
-            startForeground(Notifier.NOTIF_ONGOING, Notifier.ongoing(this, "手快 · ${strategy.name}", "准备中"))
+            startForeground(Notifier.NOTIF_ONGOING, Notifier.ongoing(this, "手快", "准备中"))
         } catch (e: Exception) {
             stopSelf()
             return START_NOT_STICKY
+        }
+        running = true
+        launchTask(Task(id, dryRun))
+        return START_NOT_STICKY
+    }
+
+    // ---------------------------------------------------------------- task pump
+
+    private fun launchTask(task: Task) {
+        val my = ++token
+        val repo = StrategyAssets.load(this)
+        val strategy = repo.strategies.firstOrNull { it.id == task.strategyId }
+        if (strategy == null) {
+            Notifier.result(this, "手快 · 策略缺失", "找不到策略 ${task.strategyId}，未执行", urgent = true)
+            endTask(my)
+            return
         }
 
         acquireWake(strategy)
@@ -74,14 +93,40 @@ class ArmService : Service() {
         Thread {
             val est = runCatching { ClockSource.measure() }.getOrNull()
             handler.post {
-                if (done.get()) return@post
+                if (my != token) return@post
                 estimate = est
-                Prefs(this).lastClockLine = est?.describe() ?: "未校准（全部时间源失败），按本机时间执行"
-                if (dryRun) runDry(strategy) else plan(strategy)
+                Prefs(this).lastClockLine =
+                    est?.describe() ?: "未校准（全部时间源失败），按本机时间执行"
+                if (task.dryRun) runDry(strategy) else plan(strategy)
             }
         }.start()
+    }
 
-        return START_NOT_STICKY
+    /** Releases this attempt and starts the next queued one, or stops the service. */
+    private fun endTask(my: Int) {
+        if (my != token) return
+        handler.removeCallbacksAndMessages(null)
+        releaseWake()
+        estimate = null
+
+        val next = queue.removeFirstOrNull()
+        if (next == null) {
+            running = false
+            Notifier.clearOngoing(this)
+            stopForeground(true)
+            stopSelf()
+            return
+        }
+
+        try {
+            startForeground(Notifier.NOTIF_ONGOING, Notifier.ongoing(this, "手快", "下一个：${next.strategyId}"))
+        } catch (_: Exception) {
+            running = false
+            stopSelf()
+            return
+        }
+        // Small gap so the previous target app settles and the notification stays readable.
+        handler.postDelayed({ launchTask(next) }, 2_000L)
     }
 
     // ---------------------------------------------------------------- planning
@@ -99,11 +144,7 @@ class ArmService : Service() {
         val delay = TriggerMath.fireDelayMs(nowLocal, targetEpoch, strategy.leadMs, offset)
 
         if (delay > strategy.warmupSeconds * 1000 + 20_000) {
-            AlarmScheduler(this).rescheduleAll(StrategyAssets.load(this).strategies)
-            finish(
-                strategy, RunStatus.ABORTED,
-                "被提前唤醒（还剩 ${delay / 1000}s），已重新排程", 0
-            )
+            finish(strategy, RunStatus.ABORTED, "被提前唤醒（还剩 ${delay / 1000}s），已重新排程", 0)
             return
         }
         if (delay < -20_000) {
@@ -123,7 +164,7 @@ class ArmService : Service() {
         }
 
         if (!ClickService.isEnabled(this)) {
-            Notifier.result(this, "手快 · 无障碍未开启", "无法自动点击。请打开 手快 → 无障碍服务 后重试", urgent = true)
+            Notifier.result(this, "手快 · 无障碍未开启", "无法自动点击。请打手快 → 无障碍服务 后重试", urgent = true)
             finish(strategy, RunStatus.BLOCKED, "无障碍服务未开启", 0)
             return
         }
@@ -139,18 +180,15 @@ class ArmService : Service() {
             "预热完成，${(delay / 1000).coerceAtLeast(0)}s 后开抢" + if (launched) "" else "（拉起失败）"
         )
 
-        val prepAt = (delay - 60_000).coerceAtLeast(1_500L)
-        handler.postDelayed({ runPrep(strategy, 0) }, prepAt)
-
+        handler.postDelayed({ runPrep(strategy, 0) }, (delay - 60_000).coerceAtLeast(1_500L))
         handler.postDelayed({ rapidPhase(strategy) }, delay.coerceAtLeast(0))
-
         handler.postDelayed({
-            if (!done.get()) finish(strategy, RunStatus.UNCONFIRMED, "流程超时，未得到确认文案", 0)
+            finish(strategy, RunStatus.UNCONFIRMED, "流程超时，未得到确认文案", 0)
         }, delay.coerceAtLeast(0) + 30_000)
     }
 
     private fun runPrep(strategy: Strategy, index: Int) {
-        if (done.get()) return
+        if (finishedToken == token) return
         if (index >= strategy.prep.size) {
             Notifier.update(this, "手快 · ${strategy.name}", "已到券页面，等待开抢")
             return
@@ -158,7 +196,7 @@ class ArmService : Service() {
         val step: PrepStep = strategy.prep[index]
         val wait = if (index == 0) 2_500L else step.waitMs
         handler.postDelayed({
-            if (done.get()) return@postDelayed
+            if (finishedToken == token) return@postDelayed
             wakeScreenBriefly()
             val svc = ClickService.instance()
             if (svc == null) {
@@ -180,7 +218,7 @@ class ArmService : Service() {
     }
 
     private fun rapidPhase(strategy: Strategy) {
-        if (done.get()) return
+        if (finishedToken == token) return
         wakeScreenBriefly()
         val svc = ClickService.instance()
         if (svc == null || !svc.isReady()) {
@@ -204,10 +242,10 @@ class ArmService : Service() {
 
         val step = object : Runnable {
             override fun run() {
-                if (done.get()) return
+                if (finishedToken == token) return
                 val stop = svc.findAny(claim.stopWhen)
                 if (stop != null) {
-                    finish(strategy, classifyStop(stop), "页面出现「$stop」", taps)
+                    finish(strategy, LabelMatch.classifyStop(stop), "页面出现「$stop」", taps)
                     return
                 }
                 if (taps >= claim.maxTaps) {
@@ -234,10 +272,7 @@ class ArmService : Service() {
     private fun runDry(strategy: Strategy) {
         val clock = estimate?.describe() ?: "未校准，按本机时间"
         if (!ClickService.isEnabled(this)) {
-            finish(
-                strategy, RunStatus.DRY_RUN,
-                "演练：时钟 $clock；无障碍未开启，只能验证拉起与排程", 0
-            )
+            finish(strategy, RunStatus.DRY_RUN, "演练：时钟 $clock；无障碍未开启，只能验证拉起与排程", 0)
             return
         }
         if (!isPackageInstalled(strategy.packageName)) {
@@ -246,6 +281,7 @@ class ArmService : Service() {
         }
         launchApp(strategy)
         handler.postDelayed({
+            if (finishedToken == token) return@postDelayed
             wakeScreenBriefly()
             val svc = ClickService.instance()
             if (svc == null) {
@@ -257,7 +293,10 @@ class ArmService : Service() {
             val claimHit = svc.findAny(strategy.claim.matchAny)
             val detail = buildString {
                 append("演练：时钟 ").append(clock).append("；")
-                append(if (claimHit != null) "找到按钮「$claimHit」" else "未找到按钮（试 ${strategy.claim.matchAny.joinToString("/")}）")
+                append(
+                    if (claimHit != null) "找到按钮「$claimHit」"
+                    else "未找到按钮（试 ${strategy.claim.matchAny.joinToString("/")}）"
+                )
                 if (hitStop != null) append("；页面已显示「$hitStop」")
                 if (labels.isNotEmpty()) append("；当前屏：").append(labels.joinToString(" | "))
             }
@@ -329,10 +368,9 @@ class ArmService : Service() {
         screenLock = null
     }
 
-    private fun classifyStop(hit: String): RunStatus = LabelMatch.classifyStop(hit)
-
     private fun finish(strategy: Strategy, status: RunStatus, reason: String, taps: Int) {
-        if (!done.compareAndSet(false, true)) return
+        if (finishedToken == token) return
+        finishedToken = token
         handler.removeCallbacksAndMessages(null)
         val est = estimate
         val result = RunResult(
@@ -352,15 +390,14 @@ class ArmService : Service() {
             reason,
             urgent = status != RunStatus.SUCCESS && status != RunStatus.DRY_RUN
         )
-        releaseWake()
-        Notifier.clearOngoing(this)
         AlarmScheduler(this).rescheduleAll(StrategyAssets.load(this).strategies)
-        stopForeground(true)
-        stopSelf()
+        endTask(token)
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        queue.clear()
+        running = false
         releaseWake()
         super.onDestroy()
     }

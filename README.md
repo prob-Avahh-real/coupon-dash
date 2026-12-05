@@ -127,7 +127,7 @@ adb shell pm grant com.skat.coupondash android.permission.POST_NOTIFICATIONS
 | 字段 | 作用 | 默认 |
 |---|---|---|
 | `kind` | `in_app` 自动点击 / `manual` 仅提醒 / `web` 显式不支持 | 必填 |
-| `windows` | 每天开抢时间，可多个 | 必填 |
+| `windows` | 策略出厂时间，可多个（App 内的全局时间会覆盖） | 必填 |
 | `leadMs` | 提前多少毫秒开始点（补偿点击链路延迟） | 250 |
 | `warmupSeconds` | 提前多少秒唤醒并预热 | 240 |
 | `launch.kind` | `resume`（回到上次页面）/ `deeplink` / `search` | `resume` |
@@ -154,6 +154,8 @@ adb shell pm grant com.skat.coupondash android.permission.POST_NOTIFICATIONS
 3. **按钮文案会变。** 大促换皮、A/B 测试都会改文案。改 JSON 的 `matchAny` 就行，不用改代码。
 4. **风控。** 平台可能判定「非人类点击」并返回「太火爆」。这是服务端行为，本地无法也不应绕过。`intervalMs` 不要低于 100，`maxTaps` 不要超过 20。
 5. **厂商省电策略**会杀后台。小米/华为/OPPO 需要在系统设置里额外放行「自启动 + 后台运行」，App 的自检只能检测标准 Android 的电池优化项。
+6. **同一时刻只能抢一个 App。** 屏幕只有一个，京东和淘宝都设 08:00 时，服务会串行执行：京东结束后隔 2 秒再拉淘宝，第二个会晚 3–5 秒。如果某平台不是整点放量，把时间错开更有意义。
+7. **`windows` 字段会被 App 内的「每日开抢时间」覆盖。** 全局时间才是实际生效的设置；策略里的 `windows` 只是出厂默认值。
 
 ---
 

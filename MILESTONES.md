@@ -10,7 +10,7 @@
 - [x] Android 层：无障碍点击、精确闹钟、前台服务状态机、通知、日志、程序化 UI
 - [x] 6 个平台策略（京东/淘宝默认开）
 - [x] 启动图标（5 个 mipmap 桶，48px 可辨）
-- [x] `assembleDebug` 成功，APK 949 KB
+- [x] `assembleDebug` 成功，APK 906 KB
 
 验收证据：`gradle testDebugUnitTest` BUILD SUCCESSFUL；`aapt2 dump badging` 包名/权限/图标正确；APK 内含 6 个 assets 策略文件。
 
